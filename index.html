@@ -38,6 +38,9 @@
   dialog label { display: block; margin: 8px 0 2px; font-size: 13px; color: #555; }
   dialog input, dialog textarea { width: 100%; box-sizing: border-box; padding: 6px; font-size: 15px; }
   .row { display: flex; gap: 8px; justify-content: space-between; margin-top: 14px; flex-wrap: wrap; }
+  #ask p { margin: 4px 0 12px; font-size: 16px; }
+  .askBtns { display: flex; flex-direction: row-reverse; gap: 8px; margin-top: 14px; } /* ОК первым в коде – Enter = ОК */
+  .askBtns button { flex: 1; padding: 10px; font-size: 16px; }
   .hist { font-size: 13px; max-height: 120px; overflow: auto; background: #f5f5f5; padding: 6px; margin-top: 6px; }
   /* Телефон (iPhone 17 – около 400px): места списком, без схемы проезда */
   @media (max-width: 760px) {
@@ -53,7 +56,7 @@
     .spot .num { grid-column: 1; grid-row: 1 / span 9; align-self: center; text-align: center; font-size: 24px; }
     .badge { margin-top: 4px; }
     .legend { display: grid; grid-template-columns: max-content max-content; gap: 8px 24px; } /* квадратики ровными столбцами */
-    dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; box-sizing: border-box; }
+    dialog:not(#ask) { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; box-sizing: border-box; }
     dialog input, dialog textarea { font-size: 16px; } /* меньше 16px – iPhone сам увеличивает страницу */
     .row button { flex: 1 1 45%; padding: 10px; }
     .tools button { padding: 11px; font-size: 16px; }
@@ -106,6 +109,14 @@
       <button type="button" onclick="deleteSpot()">Удалить место</button>
       <button value="cancel">Закрыть</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="ask">
+  <form method="dialog">
+    <p id="askText"></p>
+    <input id="askInput">
+    <div class="askBtns"><button value="ok" class="main">ОК</button><button value="cancel" id="askCancel">Отмена</button></div>
   </form>
 </dialog>
 
@@ -174,6 +185,21 @@ function render() {
 
 const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
+// Своё окно вместо prompt/confirm/alert: у браузерных нельзя убрать заголовок с адресом сайта.
+// ask(текст) – да/нет (true/false); ask(текст, '') – с полем ввода (строка или null); ask(текст, undefined, false) – только ОК
+function ask(text, input, cancel = true) {
+  const d = document.getElementById('ask'), inp = document.getElementById('askInput');
+  document.getElementById('askText').textContent = text;
+  inp.hidden = input === undefined; inp.value = input || '';
+  document.getElementById('askCancel').hidden = !cancel;
+  d.returnValue = ''; d.showModal();
+  if (input !== undefined) inp.focus();
+  return new Promise(res => d.onclose = () => {
+    const ok = d.returnValue === 'ok';
+    res(input === undefined ? ok : ok ? inp.value : null);
+  });
+}
+
 function openSpot(i) {
   cur = i; const s = spots[i];
   document.getElementById('dTitle').textContent = 'Место ' + s.n;
@@ -193,7 +219,7 @@ function save() {
 function pay() {
   save();
   const s = spots[cur];
-  if (!s.name || !s.paidUntil) return alert('Сначала укажите арендатора и дату начала.');
+  if (!s.name || !s.paidUntil) return ask('Сначала укажите арендатора и дату начала.', undefined, false);
   s.paidUntil = addMonth(s.paidUntil);
   s.history.push({ date: iso(today()), sum: +s.price || 0, until: s.paidUntil });
   store(); render();
@@ -222,41 +248,41 @@ function icsText(s) {
 function calendar() {
   save();
   const s = spots[cur];
-  if (!s.name || !s.paidUntil) return alert('Сначала укажите арендатора и дату начала.');
+  if (!s.name || !s.paidUntil) return ask('Сначала укажите арендатора и дату начала.', undefined, false);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([icsText(s)], { type: 'text/calendar;charset=utf-8' }));
   a.download = 'oplata-mesto-' + s.n + '.ics'; a.click();
 }
 
-function freeSpot() {
-  if (!confirm('Освободить место ' + spots[cur].n + '? Данные арендатора и история оплат удалятся.')) return;
+async function freeSpot() {
+  if (!await ask('Освободить место ' + spots[cur].n + '? Данные арендатора и история оплат удалятся.')) return;
   spots[cur] = { n: spots[cur].n, history: [] };
   store(); render(); dlg.close();
 }
 
 // Новое место: сначала спрашиваем номер (Отмена – ничего не добавляем)
-function addSpot() {
-  const v = prompt('Номер нового места (можно оставить пустым – будет «б/н»):', '');
+async function addSpot() {
+  const v = await ask('Номер нового места (можно оставить пустым – будет «б/н»):', '');
   if (v === null) return;
   const n = v.trim();
-  if (n === '' && !confirm('Добавить место без номера?')) return;
-  if (spots.some(s => String(s.n || 'б/н').toLowerCase() === (n || 'б/н').toLowerCase())) return alert('Место ' + (n || 'б/н') + ' уже есть.');
+  if (n === '' && !await ask('Добавить место без номера?')) return;
+  if (spots.some(s => String(s.n || 'б/н').toLowerCase() === (n || 'б/н').toLowerCase())) return ask('Место ' + (n || 'б/н') + ' уже есть.', undefined, false);
   spots.push({ n, history: [] });
   store(); render(); openSpot(spots.length - 1);
 }
 
-function deleteSpot() {
-  if (!confirm('Удалить место ' + (spots[cur].n || 'б/н') + ' совсем? Арендатор и история оплат удалятся.')) return;
+async function deleteSpot() {
+  if (!await ask('Удалить место ' + (spots[cur].n || 'б/н') + ' совсем? Арендатор и история оплат удалятся.')) return;
   spots.splice(cur, 1);
   store(); render(); dlg.close();
 }
 
 // Удаление с главного экрана: спрашиваем номер места
-function deleteByNumber() {
-  const n = prompt('Номер места, которое удалить:');
+async function deleteByNumber() {
+  const n = await ask('Номер места, которое удалить:', '');
   if (n === null) return;
   const i = spots.findIndex(s => String(s.n || 'б/н').toLowerCase() === n.trim().toLowerCase());
-  if (i < 0) return alert('Места ' + n + ' нет.');
+  if (i < 0) return ask('Места ' + n + ' нет.', undefined, false);
   cur = i; deleteSpot();
 }
 
@@ -268,12 +294,12 @@ function exportData() {
 
 function importData(file) {
   if (!file) return;
-  file.text().then(t => {
+  file.text().then(async t => {
     const d = JSON.parse(t);
     if (!Array.isArray(d) || !d.length) throw 0;
-    if (!confirm('Заменить текущие данные данными из файла?')) return;
+    if (!await ask('Заменить текущие данные данными из файла?')) return;
     spots = d; store(); render();
-  }).catch(() => alert('Файл не подходит.'));
+  }).catch(() => ask('Файл не подходит.', undefined, false));
 }
 
 // Самопроверка расчёта месяца
