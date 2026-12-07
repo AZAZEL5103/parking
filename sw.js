@@ -1,6 +1,6 @@
 // Работа без интернета: сначала берём свежую версию из сети, без сети – из сохранённой копии.
 // При изменении файлов приложения увеличить номер версии.
-const CACHE = 'parking-v4';
+const CACHE = 'parking-v5';
 const FILES = ['./', 'index.html', 'manifest.json', 'icon-512.png'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))));
