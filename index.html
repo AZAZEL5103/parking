@@ -127,6 +127,10 @@ const NUMS = ['98', '125', '126', '175', 'б/н'];
 let spots = JSON.parse(localStorage.getItem(KEY) || 'null') || NUMS.map(n => ({ n, history: [] }));
 // старые номера 1–5 из первой версии заменяем настоящими
 spots.forEach((s, i) => { if (s.n === i + 1) s.n = NUMS[i]; });
+// Места по возрастанию номера (98, 125, 126…), без номера – в конце
+const noNum = s => !s.n || String(s.n).toLowerCase() === 'б/н';
+const byNum = (a, b) => noNum(a) - noNum(b) || String(a.n).localeCompare(String(b.n), 'ru', { numeric: true });
+spots.sort(byNum);
 let cur = null;
 const dlg = document.getElementById('dlg'), frm = document.getElementById('frm');
 const FIELDS = ['n','name','phone','car','start','price','paidUntil','note'];
@@ -213,6 +217,7 @@ function save() {
   const s = spots[cur];
   FIELDS.forEach(f => s[f] = frm.elements[f].value.trim());
   if (s.name && !s.paidUntil && s.start) s.paidUntil = s.start; // первая оплата в день начала
+  spots.sort(byNum); cur = spots.indexOf(s); // номер могли изменить
   store(); render(); dlg.close();
 }
 
@@ -267,8 +272,9 @@ async function addSpot() {
   const n = v.trim();
   if (n === '' && !await ask('Добавить место без номера?')) return;
   if (spots.some(s => String(s.n || 'б/н').toLowerCase() === (n || 'б/н').toLowerCase())) return ask('Место ' + (n || 'б/н') + ' уже есть.', undefined, false);
-  spots.push({ n, history: [] });
-  store(); render(); openSpot(spots.length - 1);
+  const s = { n, history: [] };
+  spots.push(s); spots.sort(byNum);
+  store(); render(); openSpot(spots.indexOf(s));
 }
 
 async function deleteSpot() {
@@ -298,7 +304,7 @@ function importData(file) {
     const d = JSON.parse(t);
     if (!Array.isArray(d) || !d.length) throw 0;
     if (!await ask('Заменить текущие данные данными из файла?')) return;
-    spots = d; store(); render();
+    spots = d.sort(byNum); store(); render();
   }).catch(() => ask('Файл не подходит.', undefined, false));
 }
 
