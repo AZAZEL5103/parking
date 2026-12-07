@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Парковка – аренда мест</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-512.png">
+<link rel="icon" href="icon-512.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Парковка">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#2b3a4a">
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #eef1f4; color: #222; }
+  header { background: #2b3a4a; color: #fff; padding: 14px 20px; display: flex; flex-wrap: wrap; gap: 20px; align-items: center; }
+  header h1 { font-size: 20px; margin: 0; flex: 1; }
+  .stat b { font-size: 18px; display: block; }
+  main { padding: 20px; max-width: 1100px; margin: auto; }
+  .lot { background: #555d66; border-radius: 10px; padding: 20px 16px 50px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; position: relative; }
+  .lot::after { content: "проезд →"; position: absolute; bottom: 14px; left: 0; right: 0; text-align: center; color: #ccc; letter-spacing: 4px; border-top: 3px dashed #ddd; padding-top: 6px; margin: 0 16px; }
+  .spot { border: 3px solid #fff; border-bottom: none; border-radius: 6px 6px 0 0; min-height: 230px; padding: 10px; color: #fff; cursor: pointer; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+  .spot:hover { filter: brightness(1.1); }
+  .num { font-size: 28px; font-weight: bold; }
+  .free { background: #7a838c; } .ok { background: #2e8b57; } .soon { background: #d08a00; } .late { background: #c0392b; }
+  .badge { background: rgba(0,0,0,.25); border-radius: 4px; padding: 3px 6px; margin-top: auto; }
+  .legend { margin: 12px 0; display: flex; gap: 16px; flex-wrap: wrap; font-size: 14px; }
+  .legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 5px; border-radius: 2px; background: var(--c); }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  button { padding: 7px 12px; border-radius: 5px; border: 1px solid #999; background: #fff; cursor: pointer; font-size: 14px; }
+  button.main { background: #2b3a4a; color: #fff; border-color: #2b3a4a; }
+  dialog { border: none; border-radius: 10px; width: min(460px, 92vw); }
+  dialog label { display: block; margin: 8px 0 2px; font-size: 13px; color: #555; }
+  dialog input, dialog textarea { width: 100%; box-sizing: border-box; padding: 6px; font-size: 15px; }
+  .row { display: flex; gap: 8px; justify-content: space-between; margin-top: 14px; flex-wrap: wrap; }
+  .hist { font-size: 13px; max-height: 120px; overflow: auto; background: #f5f5f5; padding: 6px; margin-top: 6px; }
+  /* Телефон (iPhone 17 – около 400px): места списком, без схемы проезда */
+  @media (max-width: 760px) {
+    body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+    header { padding: 12px; gap: 6px 14px; }
+    header h1 { flex-basis: 100%; }
+    .stat { font-size: 12px; } .stat b { font-size: 16px; }
+    main { padding: 10px; }
+    .lot { grid-template-columns: 1fr; padding: 0; background: none; gap: 8px; }
+    .lot::after { display: none; }
+    .spot { min-height: 0; border: none; border-radius: 10px; display: grid; grid-template-columns: 64px 1fr; gap: 2px 10px; }
+    .spot > * { grid-column: 2; }
+    .spot .num { grid-column: 1; grid-row: 1 / span 9; align-self: center; text-align: center; font-size: 24px; }
+    .badge { margin-top: 4px; }
+    dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; box-sizing: border-box; }
+    dialog input, dialog textarea { font-size: 16px; } /* меньше 16px – iPhone сам увеличивает страницу */
+    .row button { flex: 1 1 45%; padding: 10px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Парковка</h1>
+  <div class="stat">Занято<b id="sBusy"></b></div>
+  <div class="stat">Доход в месяц<b id="sIncome"></b></div>
+  <div class="stat">Долг сейчас<b id="sDebt"></b></div>
+</header>
+<main>
+  <div class="lot" id="lot"></div>
+  <div class="legend">
+    <span style="--c:#2e8b57">оплачено</span>
+    <span style="--c:#d08a00">оплата в ближайшие 3 дня</span>
+    <span style="--c:#c0392b">просрочено</span>
+    <span style="--c:#7a838c">свободно</span>
+  </div>
+  <div id="alerts"></div>
+  <div class="tools">
+    <button onclick="exportData()">Сохранить копию в файл</button>
+    <button onclick="document.getElementById('imp').click()">Загрузить из файла</button>
+    <input type="file" id="imp" accept=".json" hidden onchange="importData(this.files[0])">
+  </div>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="frm">
+    <h3 id="dTitle"></h3>
+    <label>Номер места</label><input name="n">
+    <label>Арендатор (ФИО)</label><input name="name">
+    <label>Телефон</label><input name="phone" type="tel">
+    <label>Машина и госномер</label><input name="car">
+    <label>Дата начала аренды</label><input name="start" type="date">
+    <label>Цена в месяц, ₸</label><input name="price" type="number" min="0">
+    <label>Оплачено до</label><input name="paidUntil" type="date">
+    <label>Заметки</label><textarea name="note" rows="2"></textarea>
+    <div id="dHist"></div>
+    <div class="row">
+      <button type="button" class="main" onclick="pay()">Оплата за 1 месяц</button>
+      <button type="button" onclick="save()">Сохранить</button>
+      <button type="button" onclick="freeSpot()">Освободить место</button>
+      <button value="cancel">Закрыть</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+// Данные хранятся в браузере (localStorage) на этом компьютере
+const KEY = 'parking-v1';
+const NUMS = ['98', '125', '126', '175', 'б/н'];
+let spots = JSON.parse(localStorage.getItem(KEY) || 'null') || NUMS.map(n => ({ n, history: [] }));
+// старые номера 1–5 из первой версии заменяем настоящими
+spots.forEach((s, i) => { if (s.n === i + 1) s.n = NUMS[i]; });
+let cur = null;
+const dlg = document.getElementById('dlg'), frm = document.getElementById('frm');
+const FIELDS = ['n','name','phone','car','start','price','paidUntil','note'];
+
+const today = () => { const d = new Date(); d.setHours(0,0,0,0); return d; };
+const parse = s => s ? new Date(s + 'T00:00:00') : null;
+const iso = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+const fmt = s => s ? parse(s).toLocaleDateString('ru-RU') : '–';
+const money = v => (Number(v)||0).toLocaleString('ru-RU') + ' ₸';
+const store = () => localStorage.setItem(KEY, JSON.stringify(spots));
+
+function addMonth(s) {
+  const d = parse(s), day = d.getDate();
+  d.setDate(1); d.setMonth(d.getMonth() + 1);
+  // 31 января + месяц = 28/29 февраля, а не 3 марта
+  d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth()+1, 0).getDate()));
+  return iso(d);
+}
+
+function status(s) {
+  if (!s.name) return { cls: 'free', text: 'Свободно', days: null };
+  if (!s.paidUntil) return { cls: 'late', text: 'Нет даты оплаты', days: 0 };
+  const days = Math.round((parse(s.paidUntil) - today()) / 864e5);
+  if (days < 0) return { cls: 'late', text: 'Просрочка ' + (-days) + ' дн.', days };
+  if (days <= 3) return { cls: 'soon', text: days ? 'Оплата через ' + days + ' дн.' : 'Оплата сегодня', days };
+  return { cls: 'ok', text: 'Оплачено, осталось ' + days + ' дн.', days };
+}
+
+// Сколько месяцев не оплачено (считая текущий начатый)
+function debtMonths(s) {
+  if (!s.name || !s.paidUntil) return 0;
+  let n = 0, d = s.paidUntil;
+  while (parse(d) <= today() && n < 120) { d = addMonth(d); n++; }
+  return n;
+}
+
+function render() {
+  let busy = 0, income = 0, debt = 0, alerts = [];
+  document.getElementById('lot').innerHTML = spots.map((s, i) => {
+    const st = status(s);
+    if (s.name) { busy++; income += +s.price || 0; }
+    const dm = st.days !== null && st.days < 0 ? debtMonths(s) : 0;
+    debt += dm * (+s.price || 0);
+    if (st.cls === 'late' || st.cls === 'soon') alerts.push(`Место ${s.n} (${s.name}): ${st.text.toLowerCase()}${s.phone ? ', тел. ' + s.phone : ''}`);
+    return `<div class="spot ${st.cls}" onclick="openSpot(${i})">
+      <div class="num">${esc(s.n || 'б/н')}</div>
+      ${s.name ? `<b>${esc(s.name)}</b><div>${esc(s.car || '')}</div><div>${esc(s.phone || '')}</div>
+        <div>С ${fmt(s.start)}</div><div>${money(s.price)}/мес</div><div>Оплачено до ${fmt(s.paidUntil)}</div>` : ''}
+      <div class="badge">${st.text}</div></div>`;
+  }).join('');
+  document.getElementById('sBusy').textContent = busy + ' из 5';
+  document.getElementById('sIncome').textContent = money(income);
+  document.getElementById('sDebt').textContent = money(debt);
+  document.getElementById('alerts').innerHTML = alerts.length ? '<b>Напоминания:</b><ul>' + alerts.map(a => '<li>' + esc(a) + '</li>').join('') + '</ul>' : '';
+}
+
+const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function openSpot(i) {
+  cur = i; const s = spots[i];
+  document.getElementById('dTitle').textContent = 'Место ' + s.n;
+  FIELDS.forEach(f => frm.elements[f].value = s[f] || '');
+  document.getElementById('dHist').innerHTML = s.history.length
+    ? '<label>История оплат</label><div class="hist">' + s.history.slice().reverse().map(h => `${fmt(h.date)} – ${money(h.sum)} (до ${fmt(h.until)})`).join('<br>') + '</div>' : '';
+  dlg.showModal();
+}
+
+function save() {
+  const s = spots[cur];
+  FIELDS.forEach(f => s[f] = frm.elements[f].value.trim());
+  if (s.name && !s.paidUntil && s.start) s.paidUntil = s.start; // первая оплата в день начала
+  store(); render(); dlg.close();
+}
+
+function pay() {
+  save();
+  const s = spots[cur];
+  if (!s.name || !s.paidUntil) return alert('Сначала укажите арендатора и дату начала.');
+  s.paidUntil = addMonth(s.paidUntil);
+  s.history.push({ date: iso(today()), sum: +s.price || 0, until: s.paidUntil });
+  store(); render();
+}
+
+function freeSpot() {
+  if (!confirm('Освободить место ' + spots[cur].n + '? Данные арендатора и история оплат удалятся.')) return;
+  spots[cur] = { n: spots[cur].n, history: [] };
+  store(); render(); dlg.close();
+}
+
+function exportData() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(spots, null, 1)], { type: 'application/json' }));
+  a.download = 'parking-' + iso(today()) + '.json'; a.click();
+}
+
+function importData(file) {
+  if (!file) return;
+  file.text().then(t => {
+    const d = JSON.parse(t);
+    if (!Array.isArray(d) || d.length !== 5) throw 0;
+    if (!confirm('Заменить текущие данные данными из файла?')) return;
+    spots = d; store(); render();
+  }).catch(() => alert('Файл не подходит.'));
+}
+
+// Самопроверка расчёта месяца
+console.assert(addMonth('2026-01-31') === '2026-02-28' && addMonth('2026-12-15') === '2027-01-15', 'addMonth');
+render();
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
