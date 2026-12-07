@@ -92,6 +92,7 @@
     <div class="row">
       <button type="button" class="main" onclick="pay()">Оплата за 1 месяц</button>
       <button type="button" onclick="save()">Сохранить</button>
+      <button type="button" onclick="calendar()">Напоминание в календарь</button>
       <button type="button" onclick="freeSpot()">Освободить место</button>
       <button value="cancel">Закрыть</button>
     </div>
@@ -186,6 +187,35 @@ function pay() {
   s.paidUntil = addMonth(s.paidUntil);
   s.history.push({ date: iso(today()), sum: +s.price || 0, until: s.paidUntil });
   store(); render();
+}
+
+// Файл .ics: ежемесячное событие в день оплаты, сигналы накануне в 9:00 и в сам день в 9:00
+function icsText(s) {
+  const e = t => String(t).replace(/[\\,;]/g, c => '\\' + c).replace(/\n/g, '\\n');
+  const d = parse(s.paidUntil), day = d.getDate(), ymd = s.paidUntil.replace(/-/g, '');
+  const next = iso(new Date(d.getFullYear(), d.getMonth(), day + 1)).replace(/-/g, '');
+  // 29–31 число: в коротких месяцах – последний день месяца, как в addMonth
+  const byDay = day <= 28 ? 'BYMONTHDAY=' + day
+    : 'BYMONTHDAY=' + Array.from({ length: day - 27 }, (_, i) => 28 + i).join(',') + ';BYSETPOS=-1';
+  const alarm = (trig, text) => ['BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:' + trig, 'DESCRIPTION:' + e(text), 'END:VALARM'];
+  const title = `Оплата за место ${s.n} – ${s.name}, ${money(s.price)}`;
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//parking//RU', 'BEGIN:VEVENT',
+    'UID:parking-' + s.n + '-' + Date.now() + '@azazel5103.github.io',
+    'DTSTAMP:' + new Date().toISOString().replace(/[-:]|\.\d+/g, ''),
+    'DTSTART;VALUE=DATE:' + ymd, 'DTEND;VALUE=DATE:' + next,
+    'RRULE:FREQ=MONTHLY;' + byDay, 'SUMMARY:' + e(title),
+    'DESCRIPTION:' + e((s.phone ? 'Тел. ' + s.phone : '') + (s.car ? '\n' + s.car : '')),
+    ...alarm('-PT15H', 'Завтра ' + title), ...alarm('PT9H', 'Сегодня ' + title),
+    'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+}
+
+function calendar() {
+  save();
+  const s = spots[cur];
+  if (!s.name || !s.paidUntil) return alert('Сначала укажите арендатора и дату начала.');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([icsText(s)], { type: 'text/calendar;charset=utf-8' }));
+  a.download = 'oplata-mesto-' + s.n + '.ics'; a.click();
 }
 
 function freeSpot() {
