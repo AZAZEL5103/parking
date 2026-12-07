@@ -18,7 +18,7 @@
   header h1 { font-size: 20px; margin: 0; flex: 1; }
   .stat b { font-size: 18px; display: block; }
   main { padding: 20px; max-width: 1100px; margin: auto; }
-  .lot { background: #555d66; border-radius: 10px; padding: 20px 16px 50px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; position: relative; }
+  .lot { background: #555d66; border-radius: 10px; padding: 20px 16px 50px; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; position: relative; }
   .lot::after { content: "проезд →"; position: absolute; bottom: 14px; left: 0; right: 0; text-align: center; color: #ccc; letter-spacing: 4px; border-top: 3px dashed #ddd; padding-top: 6px; margin: 0 16px; }
   .spot { border: 3px solid #fff; border-bottom: none; border-radius: 6px 6px 0 0; min-height: 230px; padding: 10px; color: #fff; cursor: pointer; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
   .spot:hover { filter: brightness(1.1); }
@@ -71,6 +71,7 @@
   </div>
   <div id="alerts"></div>
   <div class="tools">
+    <button onclick="addSpot()">Добавить место</button>
     <button onclick="exportData()">Сохранить копию в файл</button>
     <button onclick="document.getElementById('imp').click()">Загрузить из файла</button>
     <input type="file" id="imp" accept=".json" hidden onchange="importData(this.files[0])">
@@ -94,6 +95,7 @@
       <button type="button" onclick="save()">Сохранить</button>
       <button type="button" onclick="calendar()">Напоминание в календарь</button>
       <button type="button" onclick="freeSpot()">Освободить место</button>
+      <button type="button" onclick="deleteSpot()">Удалить место</button>
       <button value="cancel">Закрыть</button>
     </div>
   </form>
@@ -156,7 +158,7 @@ function render() {
         <div>С ${fmt(s.start)}</div><div>${money(s.price)}/мес</div><div>Оплачено до ${fmt(s.paidUntil)}</div>` : ''}
       <div class="badge">${st.text}</div></div>`;
   }).join('');
-  document.getElementById('sBusy').textContent = busy + ' из 5';
+  document.getElementById('sBusy').textContent = busy + ' из ' + spots.length;
   document.getElementById('sIncome').textContent = money(income);
   document.getElementById('sDebt').textContent = money(debt);
   document.getElementById('alerts').innerHTML = alerts.length ? '<b>Напоминания:</b><ul>' + alerts.map(a => '<li>' + esc(a) + '</li>').join('') + '</ul>' : '';
@@ -224,6 +226,17 @@ function freeSpot() {
   store(); render(); dlg.close();
 }
 
+function addSpot() {
+  spots.push({ n: '', history: [] });
+  store(); render(); openSpot(spots.length - 1);
+}
+
+function deleteSpot() {
+  if (!confirm('Удалить место ' + (spots[cur].n || 'б/н') + ' совсем? Арендатор и история оплат удалятся.')) return;
+  spots.splice(cur, 1);
+  store(); render(); dlg.close();
+}
+
 function exportData() {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(spots, null, 1)], { type: 'application/json' }));
@@ -234,7 +247,7 @@ function importData(file) {
   if (!file) return;
   file.text().then(t => {
     const d = JSON.parse(t);
-    if (!Array.isArray(d) || d.length !== 5) throw 0;
+    if (!Array.isArray(d) || !d.length) throw 0;
     if (!confirm('Заменить текущие данные данными из файла?')) return;
     spots = d; store(); render();
   }).catch(() => alert('Файл не подходит.'));
