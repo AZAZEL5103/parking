@@ -234,8 +234,14 @@ function freeSpot() {
   store(); render(); dlg.close();
 }
 
+// Новое место: сначала спрашиваем номер (Отмена – ничего не добавляем)
 function addSpot() {
-  spots.push({ n: '', history: [] });
+  const v = prompt('Номер нового места (можно оставить пустым – будет «б/н»):', '');
+  if (v === null) return;
+  const n = v.trim();
+  if (n === '' && !confirm('Добавить место без номера?')) return;
+  if (spots.some(s => String(s.n || 'б/н').toLowerCase() === (n || 'б/н').toLowerCase())) return alert('Место ' + (n || 'б/н') + ' уже есть.');
+  spots.push({ n, history: [] });
   store(); render(); openSpot(spots.length - 1);
 }
 
